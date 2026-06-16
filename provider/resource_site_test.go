@@ -36,16 +36,16 @@ func TestAccPangolinSite_Basic(t *testing.T) {
 	})
 }
 
-func TestAccPangolinSite_NoAddress(t *testing.T) {
+func TestAccPangolinSite_LocalNoAddress(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccPangolinSiteConfigNoAddress("test-site-noaddr", "r35trvxvi6ivchqb", "aaoefbvchlouozs442t5x67nbbg80e4a9d6eoexe84cwqbn2", "newt"),
+				Config: testAccPangolinSiteConfigLocalNoAddress("test-site-noaddr"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("pangolin_site.test", "name", "test-site-noaddr"),
-					resource.TestCheckResourceAttr("pangolin_site.test", "type", "newt"),
+					resource.TestCheckResourceAttr("pangolin_site.test", "type", "local"),
 					resource.TestCheckResourceAttrSet("pangolin_site.test", "id"),
 				),
 			},
@@ -71,7 +71,7 @@ resource "pangolin_site" "test" {
 `, testURL, testToken, testOrgID, name, newtID, secret, address, siteType)
 }
 
-func testAccPangolinSiteConfigNoAddress(name, newtID, secret, siteType string) string {
+func testAccPangolinSiteConfigLocalNoAddress(name string) string {
 	return fmt.Sprintf(`
 provider "pangolin" {
   base_url = %[1]q
@@ -81,9 +81,7 @@ provider "pangolin" {
 resource "pangolin_site" "test" {
   org_id  = %[3]q
   name    = %[4]q
-  newt_id = %[5]q
-  secret  = %[6]q
-  type    = %[7]q
+  type    = "local"
 }
-`, testURL, testToken, testOrgID, name, newtID, secret, siteType)
+`, testURL, testToken, testOrgID, name)
 }

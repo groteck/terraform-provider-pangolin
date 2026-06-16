@@ -41,11 +41,14 @@ func getTestSiteID(t *testing.T) int {
 	}
 
 	// Create one if it doesn't exist
-	site, err := c.CreateSite(testOrgID, &client.Site{
+	newtID := "test-newt-id-123"
+	secret := "test-secret-123456789012345678901234567890"
+	siteType := "newt"
+	site, err := c.CreateSite(testOrgID, client.Site{
 		Name:   "Test Site",
-		NewtID: "test-newt-id-123",
-		Secret: "test-secret-123456789012345678901234567890",
-		Type:   "newt",
+		NewtID: &newtID,
+		Secret: &secret,
+		Type:   &siteType,
 	})
 	if err != nil {
 		t.Fatalf("failed to create test site: %v", err)

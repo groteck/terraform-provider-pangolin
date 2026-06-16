@@ -177,6 +177,7 @@ func (r *ruleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	res, err := r.client.UpdateRule(state.ID.ValueInt64(), data.ValueRule())
 	if err != nil {
 		resp.Diagnostics.AddError("Error updating rule", err.Error())
+		return
 	}
 
 	data.ID = state.ID
