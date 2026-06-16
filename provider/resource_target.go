@@ -2,16 +2,21 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
 	"github.com/groteck/terraform-provider-pangolin/internal/client"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int32validator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int32planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -31,7 +36,7 @@ type targetResourceModel struct {
 	ResourceID          types.Int64  `tfsdk:"resource_id"`
 	SiteID              types.Int64  `tfsdk:"site_id"`
 	IP                  types.String `tfsdk:"ip"`
-	Port                types.Int64  `tfsdk:"port"`
+	Port                types.Int32  `tfsdk:"port"`
 	Method              types.String `tfsdk:"method"`
 	Enabled             types.Bool   `tfsdk:"enabled"`
 	HCEnabled           types.Bool   `tfsdk:"hc_enabled"`
@@ -39,7 +44,7 @@ type targetResourceModel struct {
 	HCScheme            types.String `tfsdk:"hc_scheme"`
 	HCMode              types.String `tfsdk:"hc_mode"`
 	HCHostname          types.String `tfsdk:"hc_hostname"`
-	HCPort              types.Int64  `tfsdk:"hc_port"`
+	HCPort              types.Int32  `tfsdk:"hc_port"`
 	HCInterval          types.Int64  `tfsdk:"hc_interval"`
 	HCUnhealthyInterval types.Int64  `tfsdk:"hc_unhealthy_interval"`
 	HCTimeout           types.Int64  `tfsdk:"hc_timeout"`
@@ -51,7 +56,7 @@ type targetResourceModel struct {
 	PathMatchType       types.String `tfsdk:"path_match_type"`
 	RewritePath         types.String `tfsdk:"rewrite_path"`
 	RewritePathType     types.String `tfsdk:"rewrite_path_type"`
-	Priority            types.Int64  `tfsdk:"priority"`
+	Priority            types.Int32  `tfsdk:"priority"`
 }
 
 func (r *targetResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -84,7 +89,7 @@ func (r *targetResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Required:            true,
 				MarkdownDescription: "The IP address of the target.",
 			},
-			"port": schema.Int64Attribute{
+			"port": schema.Int32Attribute{
 				Required:            true,
 				MarkdownDescription: "The port of the target.",
 			},
@@ -99,8 +104,12 @@ func (r *targetResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				MarkdownDescription: "Whether the target is enabled.",
 			},
 			"hc_enabled": schema.BoolAttribute{
+				Computed:            true,
 				Optional:            true,
 				MarkdownDescription: "Whether health checks are enabled.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"hc_path": schema.StringAttribute{
 				Optional:            true,
@@ -118,7 +127,7 @@ func (r *targetResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional:            true,
 				MarkdownDescription: "The health check hostname.",
 			},
-			"hc_port": schema.Int64Attribute{
+			"hc_port": schema.Int32Attribute{
 				Optional:            true,
 				MarkdownDescription: "The health check port.",
 			},
@@ -166,9 +175,16 @@ func (r *targetResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional:            true,
 				MarkdownDescription: "The rewrite path type.",
 			},
-			"priority": schema.Int64Attribute{
+			"priority": schema.Int32Attribute{
 				Optional:            true,
+				Computed:            true,
 				MarkdownDescription: "The priority of the target.",
+				PlanModifiers: []planmodifier.Int32{
+					int32planmodifier.UseStateForUnknown(),
+				},
+				Validators: []validator.Int32{
+					int32validator.Between(1, 1000),
+				},
 			},
 		},
 	}
@@ -188,6 +204,41 @@ func (r *targetResource) Configure(_ context.Context, req resource.ConfigureRequ
 	r.client = c
 }
 
+func (r *targetResourceModel) ValueTarget() client.Target {
+	return client.Target{
+		ResourceID:          r.ResourceID.ValueInt64Pointer(),
+		SiteID:              r.SiteID.ValueInt64(),
+		IP:                  r.IP.ValueString(),
+		Port:                r.Port.ValueInt32(),
+		Method:              r.Method.ValueStringPointer(),
+		Enabled:             r.Enabled.ValueBoolPointer(),
+		HCEnabled:           nilIfUnknown(r.HCEnabled, r.HCEnabled.ValueBoolPointer),
+		HCPath:              r.HCPath.ValueStringPointer(),
+		HCScheme:            r.HCScheme.ValueStringPointer(),
+		HCMode:              r.HCMode.ValueStringPointer(),
+		HCHostname:          r.HCHostname.ValueStringPointer(),
+		HCPort:              r.HCPort.ValueInt32Pointer(),
+		HCInterval:          r.HCInterval.ValueInt64Pointer(),
+		HCUnhealthyInterval: r.HCUnhealthyInterval.ValueInt64Pointer(),
+		HCTimeout:           r.HCTimeout.ValueInt64Pointer(),
+		HCFollowRedirects:   r.HCFollowRedirects.ValueBoolPointer(),
+		HCMethod:            r.HCMethod.ValueStringPointer(),
+		HCStatus:            r.HCStatus.ValueInt64Pointer(),
+		HCTlsServerName:     r.HCTlsServerName.ValueStringPointer(),
+		Path:                r.Path.ValueStringPointer(),
+		PathMatchType:       r.PathMatchType.ValueStringPointer(),
+		RewritePath:         r.RewritePath.ValueStringPointer(),
+		RewritePathType:     r.RewritePathType.ValueStringPointer(),
+		Priority:            nilIfUnknown(r.Priority, r.Priority.ValueInt32Pointer),
+	}
+}
+
+func (data *targetResourceModel) pushComputedParams(res *client.Target) {
+	data.Enabled = types.BoolPointerValue(res.Enabled)
+	data.Priority = types.Int32PointerValue(res.Priority)
+	data.HCEnabled = types.BoolPointerValue(res.HCEnabled)
+}
+
 func (r *targetResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var data targetResourceModel
 
@@ -196,29 +247,16 @@ func (r *targetResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 
-	target := &client.Target{
-		SiteID:  int(data.SiteID.ValueInt64()),
-		IP:      data.IP.ValueString(),
-		Port:    int(data.Port.ValueInt64()),
-		Enabled: data.Enabled.ValueBool(),
-	}
+	target := data.ValueTarget()
 
-	if !data.Method.IsNull() {
-		s := data.Method.ValueString()
-		target.Method = &s
-	}
-	if !data.HCEnabled.IsNull() {
-		b := data.HCEnabled.ValueBool()
-		target.HCEnabled = &b
-	}
-
-	created, err := r.client.CreateTarget(int(data.ResourceID.ValueInt64()), target)
+	created, err := r.client.CreateTarget(target)
 	if err != nil {
 		resp.Diagnostics.AddError("Error creating target", err.Error())
 		return
 	}
 
 	data.ID = types.Int64Value(int64(created.ID))
+	data.pushComputedParams(created)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -232,15 +270,40 @@ func (r *targetResource) Read(ctx context.Context, req resource.ReadRequest, res
 	}
 
 	target, err := r.client.GetTarget(int(data.ID.ValueInt64()))
+	var apiError *client.APIError
 	if err != nil {
-		resp.Diagnostics.AddError("Error reading target", err.Error())
+		if errors.As(err, &apiError) && apiError.ApiResponse.Status == 404 {
+			resp.State.RemoveResource(ctx)
+			resp.Diagnostics.AddWarning(fmt.Sprintf("Target[ID=%d] :", data.ID.ValueInt64()), "Not Found")
+		} else {
+			resp.Diagnostics.AddError("Error reading target", err.Error())
+		}
 		return
 	}
 
+	data.ResourceID = types.Int64PointerValue(target.ResourceID)
 	data.SiteID = types.Int64Value(int64(target.SiteID))
 	data.IP = types.StringValue(target.IP)
-	data.Port = types.Int64Value(int64(target.Port))
-	data.Enabled = types.BoolValue(target.Enabled)
+	data.Port = types.Int32Value(target.Port)
+	data.Method = types.StringPointerValue(target.Method)
+	data.HCEnabled = types.BoolPointerValue(target.HCEnabled)
+	data.HCPath = types.StringPointerValue(target.HCPath)
+	data.HCScheme = types.StringPointerValue(target.HCScheme)
+	data.HCMode = types.StringPointerValue(target.HCMode)
+	data.HCHostname = types.StringPointerValue(target.HCHostname)
+	data.HCPort = types.Int32PointerValue(target.HCPort)
+	data.HCInterval = types.Int64PointerValue(target.HCInterval)
+	data.HCUnhealthyInterval = types.Int64PointerValue(target.HCUnhealthyInterval)
+	data.HCTimeout = types.Int64PointerValue(target.HCTimeout)
+	data.HCFollowRedirects = types.BoolPointerValue(target.HCFollowRedirects)
+	data.HCMethod = types.StringPointerValue(target.HCMethod)
+	data.HCStatus = types.Int64PointerValue(target.HCStatus)
+	data.HCTlsServerName = types.StringPointerValue(target.HCTlsServerName)
+	data.Path = types.StringPointerValue(target.Path)
+	data.PathMatchType = types.StringPointerValue(target.PathMatchType)
+	data.RewritePath = types.StringPointerValue(target.RewritePath)
+	data.RewritePathType = types.StringPointerValue(target.RewritePathType)
+	data.pushComputedParams(target)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -254,20 +317,16 @@ func (r *targetResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 
-	target := &client.Target{
-		SiteID:  int(data.SiteID.ValueInt64()),
-		IP:      data.IP.ValueString(),
-		Port:    int(data.Port.ValueInt64()),
-		Enabled: data.Enabled.ValueBool(),
-	}
+	target := data.ValueTarget()
 
-	_, err := r.client.UpdateTarget(int(state.ID.ValueInt64()), target)
+	updated, err := r.client.UpdateTarget(int(state.ID.ValueInt64()), target)
 	if err != nil {
 		resp.Diagnostics.AddError("Error updating target", err.Error())
 		return
 	}
 
 	data.ID = state.ID
+	data.pushComputedParams(updated)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -279,7 +338,7 @@ func (r *targetResource) Delete(ctx context.Context, req resource.DeleteRequest,
 		return
 	}
 
-	err := r.client.DeleteTarget(int(data.ID.ValueInt64()))
+	err := r.client.DeleteTarget(data.ID.ValueInt64())
 	if err != nil {
 		resp.Diagnostics.AddError("Error deleting target", err.Error())
 		return
